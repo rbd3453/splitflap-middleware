@@ -1,0 +1,19 @@
+services:
+  splitflap-middleware:
+    image: ghcr.io/rbd3453/splitflap-middleware:latest
+    container_name: splitflap-middleware
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      DEPLOY_MODE: local
+      BOARD_HOST: "${BOARD_HOST:-http://192.168.0.90}"
+      BOARD_ID: "${BOARD_ID:-default}"
+      API_TOKEN: "${API_TOKEN:-}"
+      TIMEZONE: "${TIMEZONE:-America/Chicago}"
+      POLL_INTERVAL_SECONDS: "${POLL_INTERVAL_SECONDS:-60}"
+    volumes:
+      - splitflap_data:/data
+
+volumes:
+  splitflap_data:

@@ -1,0 +1,4 @@
+-r requirements.txt
+google-cloud-firestore>=2.16.0
+paho-mqtt>=2.1.0
+firebase-admin>=6.5.0
