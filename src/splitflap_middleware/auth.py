@@ -5,6 +5,8 @@ from fastapi import Depends, HTTPException, Request, status
 
 from splitflap_middleware.config import Settings
 
+HA_INGRESS_IP = "172.30.32.2"
+
 
 def get_settings(request: Request) -> Settings:
     return request.app.state.settings
@@ -36,6 +38,14 @@ def _verify_firebase_jwt(token: str) -> bool:
         return False
 
 
+def _is_trusted_ha_ingress(request: Request, settings: Settings) -> bool:
+    if settings.deploy_mode != "local" or not settings.trust_ha_ingress:
+        return False
+    if request.client is None or request.client.host != HA_INGRESS_IP:
+        return False
+    return bool(request.headers.get("X-Ingress-Path", "").strip())
+
+
 async def verify_api_auth(
     request: Request,
     settings: Settings = Depends(get_settings),
@@ -45,6 +55,8 @@ async def verify_api_auth(
 
     if settings.deploy_mode == "local":
         if not settings.api_token:
+            return
+        if _is_trusted_ha_ingress(request, settings):
             return
         if token and hmac.compare_digest(token, settings.api_token):
             return

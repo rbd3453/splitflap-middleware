@@ -26,11 +26,19 @@ from splitflap_middleware.models import (
     RotorPairRequest,
     ScheduledMessage,
     TickSummary,
+    UpdateApplyResponse,
+    UpdateStatusResponse,
 )
 from splitflap_middleware.orchestrator import Orchestrator
 from splitflap_middleware.providers import ProviderContext, ProviderRegistry
 from splitflap_middleware.storage.base import StateStore
 from splitflap_middleware.transport.base import BoardTransport
+from splitflap_middleware.updater import (
+    UpdateConflictError,
+    UpdateFailedError,
+    UpdateNotAllowedError,
+    UpdateService,
+)
 
 SECRET_MASK = "********"
 logger = logging.getLogger("splitflap_middleware.api")
@@ -56,6 +64,10 @@ def get_registry(request: Request) -> ProviderRegistry:
 
 def get_http_client(request: Request) -> httpx.AsyncClient:
     return request.app.state.http_client
+
+
+def get_updater(request: Request) -> UpdateService:
+    return request.app.state.updater
 
 
 def _secret_field_keys(registry: ProviderRegistry, channel_type: str) -> set[str]:
@@ -458,3 +470,35 @@ async def internal_tick(
     orchestrator: Orchestrator = Depends(get_orchestrator),
 ) -> TickSummary:
     return await orchestrator.tick()
+
+
+@router.get(
+    "/api/v1/system/update/status",
+    response_model=UpdateStatusResponse,
+    dependencies=[Depends(verify_api_auth)],
+)
+async def get_update_status(
+    force: bool = False,
+    updater: UpdateService = Depends(get_updater),
+) -> UpdateStatusResponse:
+    return await updater.get_status(force=force)
+
+
+@router.post(
+    "/api/v1/system/update/apply",
+    response_model=UpdateApplyResponse,
+    dependencies=[Depends(verify_api_auth)],
+)
+async def apply_system_update(
+    updater: UpdateService = Depends(get_updater),
+) -> UpdateApplyResponse:
+    try:
+        return await updater.apply_update()
+    except UpdateConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except UpdateNotAllowedError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except UpdateFailedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)
+        ) from exc

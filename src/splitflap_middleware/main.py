@@ -10,6 +10,8 @@ from typing import AsyncIterator
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from splitflap_middleware import __version__
 from splitflap_middleware.api.routes import router
@@ -20,8 +22,10 @@ from splitflap_middleware.storage.base import StateStore
 from splitflap_middleware.storage.sqlite_store import SqliteStateStore
 from splitflap_middleware.transport.base import BoardTransport
 from splitflap_middleware.transport.http_lan import HttpLanTransport
+from splitflap_middleware.updater import UpdateService
 
 logger = logging.getLogger("splitflap_middleware")
+WEB_DIR = Path(__file__).resolve().parent / "web"
 
 
 def _build_store(settings: Settings) -> StateStore:
@@ -67,6 +71,7 @@ def create_app(
     transport: BoardTransport | None = None,
     http_client: httpx.AsyncClient | None = None,
     registry: ProviderRegistry | None = None,
+    updater: UpdateService | None = None,
     start_scheduler: bool | None = None,
 ) -> FastAPI:
     resolved_settings = settings or load_settings()
@@ -93,6 +98,10 @@ def create_app(
             http_client=active_http,
             registry=active_registry,
         )
+        active_updater = updater or UpdateService(
+            settings=resolved_settings,
+            http_client=active_http,
+        )
 
         app.state.settings = resolved_settings
         app.state.store = active_store
@@ -100,6 +109,7 @@ def create_app(
         app.state.transport = active_transport
         app.state.http_client = active_http
         app.state.orchestrator = orchestrator
+        app.state.updater = active_updater
 
         should_run_scheduler = (
             resolved_settings.deploy_mode == "local"
@@ -119,6 +129,7 @@ def create_app(
                 ticker_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await ticker_task
+            await active_updater.cancel_pending_restart()
             if owns_http_client:
                 await active_http.aclose()
             await active_transport.close()
@@ -138,6 +149,15 @@ def create_app(
         allow_headers=["*"],
     )
     app.include_router(router)
+
+    if resolved_settings.enable_web_ui:
+        @app.get("/", include_in_schema=False)
+        async def web_dashboard() -> HTMLResponse:
+            html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+            return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
+
+        app.mount("/ui", StaticFiles(directory=str(WEB_DIR)), name="ui")
+
     return app
 
 

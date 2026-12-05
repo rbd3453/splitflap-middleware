@@ -13,6 +13,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from splitflap_middleware import __version__
+
 DEFAULT_HA_OPTIONS_PATH = Path("/data/options.json")
 DEFAULT_CONTAINER_DATA_DIR = Path("/data")
 
@@ -42,6 +44,10 @@ HA_OPTION_KEY_MAP = {
     "gcp_project": "gcp_project",
     "cors_origins": "cors_origins",
     "enable_plugins": "enable_plugins",
+    "enable_web_ui": "enable_web_ui",
+    "trust_ha_ingress": "trust_ha_ingress",
+    "allow_self_update": "allow_self_update",
+    "github_repo": "github_repo",
 }
 
 
@@ -111,7 +117,11 @@ class Settings(BaseSettings):
     gcp_project: str = ""
     cors_origins: str = "*"
     enable_plugins: bool | None = None
-    version: str = "0.1.0"
+    enable_web_ui: bool | None = None
+    trust_ha_ingress: bool = True
+    allow_self_update: bool | None = None
+    github_repo: str = "rbd3453/splitflap-middleware"
+    version: str = __version__
 
     @field_validator("board_host")
     @classmethod
@@ -128,6 +138,10 @@ class Settings(BaseSettings):
                 self.data_dir = "./data"
         if self.enable_plugins is None:
             self.enable_plugins = self.deploy_mode == "local"
+        if self.enable_web_ui is None:
+            self.enable_web_ui = self.deploy_mode == "local"
+        if self.allow_self_update is None:
+            self.allow_self_update = self.deploy_mode == "local"
         return self
 
     @property

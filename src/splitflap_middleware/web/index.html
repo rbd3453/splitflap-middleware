@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Split-Flap Hub</title>
+  <link rel="stylesheet" href="ui/styles.css">
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand-group">
+        <h1 class="brand-title">Split-Flap Hub</h1>
+        <span id="status-pill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="status-text">Connecting...</span>
+        </span>
+        <button id="header-update-badge" class="update-badge hidden" type="button">
+          Update Available
+        </button>
+      </div>
+      <div class="header-controls">
+        <div class="theme-switcher" role="group" aria-label="Theme">
+          <button class="theme-btn" type="button" data-theme-choice="auto">Auto</button>
+          <button class="theme-btn" type="button" data-theme-choice="light">Light</button>
+          <button class="theme-btn" type="button" data-theme-choice="dark">Dark</button>
+        </div>
+        <a class="docs-link" href="docs" target="_blank" rel="noopener noreferrer">API Docs</a>
+      </div>
+    </header>
+
+    <div id="auth-banner" class="banner banner-warning hidden">
+      <div>
+        <div class="banner-title">API Token Required</div>
+        <div class="banner-sub">Enter your middleware Bearer token to manage this board.</div>
+      </div>
+      <form id="auth-form" class="auth-form">
+        <input id="auth-token-input" class="input" type="password" placeholder="Bearer token" autocomplete="current-password" required>
+        <button class="btn btn-primary" type="submit">Unlock</button>
+      </form>
+    </div>
+
+    <div id="restarting-banner" class="banner banner-accent hidden">
+      <div>
+        <div class="banner-title">Pulling update &amp; restarting middleware...</div>
+        <div id="restarting-sub" class="banner-sub">Waiting for Pi to reconnect...</div>
+      </div>
+    </div>
+
+    <section class="card hero-card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Live Display &amp; Quick Send</h2>
+          <p class="card-subtitle" id="board-meta">Waiting for board info...</p>
+        </div>
+      </div>
+      <div class="hero-layout">
+        <div class="flap-stage">
+          <div id="live-flap-grid" class="flap-grid" aria-live="polite"></div>
+          <div id="live-flap-caption" class="flap-caption"></div>
+        </div>
+        <form id="quick-send-form">
+          <div class="form-group">
+            <label class="label" for="quick-send-input">Send Message</label>
+            <div class="quick-send-row">
+              <input id="quick-send-input" class="input input-mono" type="text" placeholder="HELLO" maxlength="128">
+              <button id="quick-send-btn" class="btn btn-primary" type="submit">Send Now</button>
+            </div>
+            <div class="helper-text" id="quick-send-preview">Preview: ---</div>
+          </div>
+          <details class="details-box">
+            <summary>Display Options</summary>
+            <div class="details-content">
+              <div class="form-group">
+                <label class="checkbox-row">
+                  <input id="quick-transient" type="checkbox">
+                  <span>Transient override (revert automatically)</span>
+                </label>
+              </div>
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="label" for="quick-hold">Hold seconds</label>
+                  <input id="quick-hold" class="input" type="number" min="0" max="86400" value="30">
+                </div>
+                <div class="form-group">
+                  <label class="label" for="quick-priority">Priority</label>
+                  <input id="quick-priority" class="input" type="number" min="0" max="1000" value="50">
+                </div>
+              </div>
+            </div>
+          </details>
+        </form>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" type="button" data-tab="channels" role="tab" aria-selected="true">Channels</button>
+      <button class="tab-btn" type="button" data-tab="schedules" role="tab" aria-selected="false">Schedules</button>
+      <button class="tab-btn" type="button" data-tab="board" role="tab" aria-selected="false">Board &amp; Updates</button>
+    </nav>
+
+    <section id="tab-channels" class="tab-panel">
+      <div class="section-bar">
+        <h2 class="section-title">Channels &amp; Routines</h2>
+        <button id="add-channel-btn" class="btn btn-primary" type="button">+ Add Channel</button>
+      </div>
+      <div id="recipes-list" class="cards-grid"></div>
+    </section>
+
+    <section id="tab-schedules" class="tab-panel hidden">
+      <div class="section-bar">
+        <h2 class="section-title">Scheduled Messages</h2>
+        <button id="add-schedule-btn" class="btn btn-primary" type="button">+ Add Schedule</button>
+      </div>
+      <div id="schedules-list" class="cards-grid"></div>
+    </section>
+
+    <section id="tab-board" class="tab-panel hidden">
+      <div class="cards-grid">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Connected Rotors</h3>
+              <p class="card-subtitle">Hardware status &amp; calibration actions</p>
+            </div>
+            <div class="form-group" style="margin-bottom: 0; min-width: 130px;">
+              <select id="layout-select" class="select" aria-label="Board layout"></select>
+            </div>
+          </div>
+          <div id="rotors-list" class="rotor-list"></div>
+        </div>
+
+        <div id="updates-card" class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Middleware Updates</h3>
+              <p class="card-subtitle" id="update-checked-at">Not checked yet</p>
+            </div>
+            <button id="check-updates-btn" class="btn btn-sm" type="button">Check for Updates</button>
+          </div>
+          <div class="kv-grid">
+            <div>
+              <div class="kv-label">Version</div>
+              <div class="kv-value" id="update-version">--</div>
+            </div>
+            <div>
+              <div class="kv-label">Deployment</div>
+              <div class="kv-value" id="update-method">--</div>
+            </div>
+            <div>
+              <div class="kv-label">Commit</div>
+              <div class="kv-value" id="update-commit">--</div>
+            </div>
+            <div>
+              <div class="kv-label">Status</div>
+              <div class="kv-value" id="update-state">Unknown</div>
+            </div>
+          </div>
+          <div id="update-available-box" class="update-callout hidden">
+            <div class="banner-title" id="update-available-title">Update available</div>
+            <div class="banner-sub" id="update-available-summary"></div>
+          </div>
+          <div id="update-error-box" class="inline-error hidden"></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <button id="apply-update-btn" class="btn btn-primary hidden" type="button">Update &amp; Restart</button>
+            <a id="update-release-link" class="btn btn-sm hidden" target="_blank" rel="noopener noreferrer">View Release</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Channel Picker Modal -->
+  <div id="catalog-modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title">
+      <div class="modal-header">
+        <h3 id="catalog-modal-title" class="modal-title">Add Channel</h3>
+        <button class="btn btn-sm" type="button" data-close-modal="catalog">Close</button>
+      </div>
+      <div id="catalog-grid" class="catalog-grid"></div>
+    </div>
+  </div>
+
+  <!-- Channel Editor Modal -->
+  <div id="channel-modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="channel-modal-title">
+      <div class="modal-header">
+        <h3 id="channel-modal-title" class="modal-title">Configure Channel</h3>
+        <button class="btn btn-sm" type="button" data-close-modal="channel">Close</button>
+      </div>
+      <form id="channel-editor-form">
+        <div class="flap-stage" style="margin-bottom: 12px;">
+          <div id="channel-preview-grid" class="flap-grid compact"></div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;">
+            <span id="channel-preview-badge" class="badge">Sample Preview</span>
+            <button id="test-live-preview-btn" class="btn btn-sm" type="button">Test Live Data</button>
+          </div>
+          <div id="channel-preview-error" class="inline-error hidden"></div>
+        </div>
+
+        <div id="channel-auth-note" class="inline-info hidden">
+          <span>This channel supports OAuth authentication. </span>
+          <a id="channel-auth-link" href="#" target="_blank" rel="noopener noreferrer">Connect Account</a>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="channel-name-input">Channel Name</label>
+          <input id="channel-name-input" class="input" type="text" required>
+        </div>
+
+        <div id="channel-dynamic-fields"></div>
+
+        <div class="form-group">
+          <label class="label">Refresh Interval</label>
+          <div class="preset-pills" id="refresh-presets">
+            <button class="pill-btn" type="button" data-refresh="5">5m</button>
+            <button class="pill-btn" type="button" data-refresh="15">15m</button>
+            <button class="pill-btn" type="button" data-refresh="30">30m</button>
+            <button class="pill-btn" type="button" data-refresh="60">60m</button>
+          </div>
+          <input id="channel-refresh-input" class="input" type="number" min="1" max="1440" value="15" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="label" for="channel-priority-input">Priority</label>
+            <input id="channel-priority-input" class="input" type="number" min="0" max="1000" value="20" required>
+          </div>
+          <div class="form-group">
+            <label class="label" for="channel-hold-input">Hold seconds</label>
+            <input id="channel-hold-input" class="input" type="number" min="0" max="86400" value="0">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="checkbox-row">
+            <input id="channel-transient-input" type="checkbox">
+            <span>Transient override</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn" type="button" data-close-modal="channel">Cancel</button>
+          <button id="save-channel-btn" class="btn btn-primary" type="submit">Save Channel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Schedule Editor Modal -->
+  <div id="schedule-modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+      <div class="modal-header">
+        <h3 id="schedule-modal-title" class="modal-title">Edit Schedule</h3>
+        <button class="btn btn-sm" type="button" data-close-modal="schedule">Close</button>
+      </div>
+      <form id="schedule-editor-form">
+        <div class="flap-stage" style="margin-bottom: 12px;">
+          <div id="schedule-preview-grid" class="flap-grid compact"></div>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="schedule-name-input">Title</label>
+          <input id="schedule-name-input" class="input" type="text" placeholder="Morning Greeting" required>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="schedule-text-input">Message Text</label>
+          <input id="schedule-text-input" class="input input-mono" type="text" placeholder="GM!" required>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label class="label" for="schedule-time-input">Time (HH:MM)</label>
+            <input id="schedule-time-input" class="input" type="time" value="08:00" required>
+          </div>
+          <div class="form-group">
+            <label class="label" for="schedule-priority-input">Priority</label>
+            <input id="schedule-priority-input" class="input" type="number" min="0" max="1000" value="80" required>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="label">Days of Week</label>
+          <div class="preset-pills" id="dow-presets">
+            <button class="pill-btn" type="button" data-dow-preset="everyday">Every Day</button>
+            <button class="pill-btn" type="button" data-dow-preset="weekdays">Weekdays</button>
+            <button class="pill-btn" type="button" data-dow-preset="weekends">Weekends</button>
+          </div>
+          <div class="preset-pills" id="dow-pills">
+            <button class="pill-btn active" type="button" data-dow="0">Sun</button>
+            <button class="pill-btn active" type="button" data-dow="1">Mon</button>
+            <button class="pill-btn active" type="button" data-dow="2">Tue</button>
+            <button class="pill-btn active" type="button" data-dow="3">Wed</button>
+            <button class="pill-btn active" type="button" data-dow="4">Thu</button>
+            <button class="pill-btn active" type="button" data-dow="5">Fri</button>
+            <button class="pill-btn active" type="button" data-dow="6">Sat</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="label" for="schedule-cron-input">Cron Expression</label>
+          <input id="schedule-cron-input" class="input input-mono" type="text" value="0 8 * * *" required>
+          <div class="helper-text">Standard 5-field cron (MM HH * * DOW). Custom expressions are preserved.</div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group" style="justify-content: center;">
+            <label class="checkbox-row">
+              <input id="schedule-transient-input" type="checkbox">
+              <span>Transient override</span>
+            </label>
+          </div>
+          <div class="form-group">
+            <label class="label" for="schedule-hold-input">Hold seconds</label>
+            <input id="schedule-hold-input" class="input" type="number" min="0" max="86400" value="60">
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="btn" type="button" data-close-modal="schedule">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Schedule</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="ui/app.js"></script>
+</body>
+</html>

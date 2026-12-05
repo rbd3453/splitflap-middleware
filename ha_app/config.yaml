@@ -1,5 +1,5 @@
 name: Split-Flap Middleware
-version: "0.1.0"
+version: "0.2.0"
 slug: splitflap_middleware
 description: Local orchestrator, scheduler, and live data recipes for ESP32-C3 Split-Flap displays.
 url: https://github.com/rbd3453/splitflap-middleware
@@ -10,6 +10,11 @@ image: ghcr.io/rbd3453/splitflap-middleware
 init: false
 startup: application
 boot: auto
+ingress: true
+ingress_port: 8080
+panel_icon: "mdi:bulletin-board"
+panel_title: "Split-Flap"
+webui: "http://[HOST]:[PORT:8080]/"
 ports:
   8080/tcp: 8080
 ports_description:

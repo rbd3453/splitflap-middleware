@@ -10,7 +10,7 @@ Environment=PORT=8080
 EnvironmentFile=-/opt/splitflap-middleware/.env
 ExecStart=/opt/splitflap-middleware/.venv/bin/uvicorn splitflap_middleware.main:app --host 0.0.0.0 --port ${PORT} --workers 1
 Restart=always
-RestartSec=5
+RestartSec=2
 MemoryMax=180M
 NoNewPrivileges=true
 PrivateTmp=true

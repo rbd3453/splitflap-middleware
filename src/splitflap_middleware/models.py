@@ -241,3 +241,27 @@ class TickSummary(ApiModel):
     reverted: bool = False
     skipped_reason: str | None = None
     errors: list[str] = Field(default_factory=list)
+
+
+class UpdateStatusResponse(ApiModel):
+    current_version: str
+    current_commit: str | None = None
+    latest_version: str | None = None
+    latest_commit: str | None = None
+    commits_behind: int = 0
+    latest_summary: str | None = None
+    release_url: str | None = None
+    update_available: bool = False
+    can_self_update: bool = False
+    install_method: str = "git"
+    working_tree_dirty: bool = False
+    checked_at: str
+    error: str | None = None
+
+
+class UpdateApplyResponse(ApiModel):
+    status: str
+    previous_commit: str | None = None
+    new_commit: str | None = None
+    pip_updated: bool = False
+    message: str
