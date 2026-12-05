@@ -1,5 +1,5 @@
 name: Split-Flap Middleware
-version: "0.2.0"
+version: "0.2.1"
 slug: splitflap_middleware
 description: Local orchestrator, scheduler, and live data recipes for ESP32-C3 Split-Flap displays.
 url: https://github.com/rbd3453/splitflap-middleware

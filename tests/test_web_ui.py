@@ -8,6 +8,7 @@ import respx
 import yaml
 from fastapi.testclient import TestClient
 
+from splitflap_middleware import __version__
 from splitflap_middleware.config import load_settings
 from splitflap_middleware.main import WEB_DIR, create_app
 from splitflap_middleware.storage.sqlite_store import SqliteStateStore
@@ -164,7 +165,7 @@ def test_ha_ingress_auth_bypass_and_spoof_protection(tmp_path: Path) -> None:
 def test_ha_config_yaml_valid_and_has_ingress() -> None:
     config_path = Path(__file__).resolve().parent.parent / "ha_app" / "config.yaml"
     data = yaml.safe_load(config_path.read_text(encoding="utf-8"))
-    assert data["version"] == "0.2.0"
+    assert data["version"] == __version__
     assert data["ingress"] is True
     assert data["ingress_port"] == 8080
     assert data["panel_icon"] == "mdi:bulletin-board"

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from splitflap_middleware.config import load_settings
+from splitflap_middleware.transport.http_lan import HttpLanTransport
 
 
 def test_defaults_and_fallback_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -111,3 +112,31 @@ def test_precedence_env_over_ha_options_over_dotenv_over_defaults(
     assert from_env.poll_interval_seconds == 30
     assert from_env.api_token == "ha-token"
     assert from_env.timezone == "Europe/London"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("192.168.0.90", "http://192.168.0.90"),
+        ("splitflap.local/", "http://splitflap.local"),
+        ("https://board.example.com/", "https://board.example.com"),
+        ("HTTP://192.168.0.90/", "HTTP://192.168.0.90"),
+        ("  10.0.0.42/  ", "http://10.0.0.42"),
+    ],
+)
+def test_board_host_normalization_in_config_and_transport(
+    tmp_path: Path, raw: str, expected: str
+) -> None:
+    settings = load_settings(
+        options_path=tmp_path / "missing.json",
+        env_file=tmp_path / "missing.env",
+        container_data_dir=tmp_path,
+        board_host=raw,
+    )
+    assert settings.board_host == expected
+
+    transport = HttpLanTransport(raw)
+    assert transport.board_host == expected
+    assert str(transport._client.base_url).rstrip("/") == expected.lower() or (
+        raw.startswith("HTTP://") and str(transport._client.base_url).rstrip("/") == "http://192.168.0.90"
+    )

@@ -19,7 +19,10 @@ class HttpLanTransport(BoardTransport):
         *,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self.board_host = board_host.rstrip("/")
+        cleaned = board_host.strip().rstrip("/")
+        if cleaned and not cleaned.lower().startswith(("http://", "https://")):
+            cleaned = f"http://{cleaned}"
+        self.board_host = cleaned
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             base_url=self.board_host,

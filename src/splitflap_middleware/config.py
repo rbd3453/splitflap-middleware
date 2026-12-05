@@ -126,7 +126,12 @@ class Settings(BaseSettings):
     @field_validator("board_host")
     @classmethod
     def _normalize_board_host(cls, value: str) -> str:
-        return value.strip().rstrip("/") or "http://192.168.0.90"
+        cleaned = value.strip().rstrip("/")
+        if not cleaned:
+            return "http://192.168.0.90"
+        if not cleaned.lower().startswith(("http://", "https://")):
+            return f"http://{cleaned}"
+        return cleaned
 
     @model_validator(mode="after")
     def _resolve_data_dir(self) -> "Settings":

@@ -62,6 +62,16 @@ if [[ "${NON_INTERACTIVE}" != "true" ]]; then
   fi
 fi
 
+BOARD_HOST="${BOARD_HOST#"${BOARD_HOST%%[![:space:]]*}"}"
+BOARD_HOST="${BOARD_HOST%"${BOARD_HOST##*[![:space:]]}"}"
+BOARD_HOST="${BOARD_HOST%/}"
+if [[ -n "${BOARD_HOST}" ]]; then
+  case "${BOARD_HOST,,}" in
+    http://*|https://*) ;;
+    *) BOARD_HOST="http://${BOARD_HOST}" ;;
+  esac
+fi
+
 if ! python3 -m venv --help >/dev/null 2>&1; then
   echo "Installing python3-venv..."
   sudo apt-get update
