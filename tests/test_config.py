@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from splitflap_middleware.config import load_settings
+from splitflap_middleware.config import load_settings, normalize_board_host
 from splitflap_middleware.transport.http_lan import HttpLanTransport
 
 
@@ -120,13 +120,16 @@ def test_precedence_env_over_ha_options_over_dotenv_over_defaults(
         ("192.168.0.90", "http://192.168.0.90"),
         ("splitflap.local/", "http://splitflap.local"),
         ("https://board.example.com/", "https://board.example.com"),
-        ("HTTP://192.168.0.90/", "HTTP://192.168.0.90"),
+        ("  HTTP://192.168.0.90/  ", "HTTP://192.168.0.90"),
         ("  10.0.0.42/  ", "http://10.0.0.42"),
     ],
 )
 def test_board_host_normalization_in_config_and_transport(
     tmp_path: Path, raw: str, expected: str
 ) -> None:
+    assert normalize_board_host("") == ""
+    assert normalize_board_host(raw) == expected
+
     settings = load_settings(
         options_path=tmp_path / "missing.json",
         env_file=tmp_path / "missing.env",
@@ -137,6 +140,4 @@ def test_board_host_normalization_in_config_and_transport(
 
     transport = HttpLanTransport(raw)
     assert transport.board_host == expected
-    assert str(transport._client.base_url).rstrip("/") == expected.lower() or (
-        raw.startswith("HTTP://") and str(transport._client.base_url).rstrip("/") == "http://192.168.0.90"
-    )
+    assert str(transport._client.base_url).rstrip("/") == expected.lower()

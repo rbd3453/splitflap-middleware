@@ -87,6 +87,16 @@ def _is_writable_dir(path: Path) -> bool:
     return path.exists() and path.is_dir() and os.access(path, os.W_OK)
 
 
+def normalize_board_host(value: str) -> str:
+    """Normalize a board host URL by trimming slashes and prepending http:// if missing."""
+    cleaned = value.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if not cleaned.lower().startswith(("http://", "https://")):
+        return f"http://{cleaned}"
+    return cleaned
+
+
 class Settings(BaseSettings):
     """Application settings resolved in order: Env > /data/options.json > .env > defaults."""
 
@@ -126,12 +136,7 @@ class Settings(BaseSettings):
     @field_validator("board_host")
     @classmethod
     def _normalize_board_host(cls, value: str) -> str:
-        cleaned = value.strip().rstrip("/")
-        if not cleaned:
-            return "http://192.168.0.90"
-        if not cleaned.lower().startswith(("http://", "https://")):
-            return f"http://{cleaned}"
-        return cleaned
+        return normalize_board_host(value) or "http://192.168.0.90"
 
     @model_validator(mode="after")
     def _resolve_data_dir(self) -> "Settings":

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import time
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
 from fastapi.testclient import TestClient
 
@@ -19,6 +21,12 @@ def _make_git_repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     (repo / ".git").mkdir(parents=True, exist_ok=True)
     return repo
+
+
+def _strip_safe_git_prefix(args: list[str], repo: Path) -> str:
+    expected_prefix = ["git", "-c", f"safe.directory={repo.resolve()}"]
+    assert args[:3] == expected_prefix, f"Expected safe.directory prefix {expected_prefix}, got {args}"
+    return " ".join(["git", *args[3:]])
 
 
 def _make_app_with_updater(
@@ -76,7 +84,7 @@ def test_updater_git_up_to_date_and_cache(tmp_path: Path) -> None:
 
     async def fake_runner(args: list[str], cwd: Path | None, timeout: float):
         nonlocal fetch_calls
-        cmd = " ".join(args)
+        cmd = _strip_safe_git_prefix(args, repo)
         if cmd == "git rev-parse --short HEAD":
             return 0, "abc1234", ""
         if cmd == "git status --porcelain":
@@ -121,7 +129,7 @@ def test_updater_git_behind_by_two_commits(tmp_path: Path) -> None:
     repo = _make_git_repo(tmp_path)
 
     async def fake_runner(args: list[str], cwd: Path | None, timeout: float):
-        cmd = " ".join(args)
+        cmd = _strip_safe_git_prefix(args, repo)
         if cmd == "git rev-parse --short HEAD":
             return 0, "111aaaa", ""
         if cmd == "git status --porcelain":
@@ -201,7 +209,8 @@ def test_apply_update_rejects_dirty_tree_and_cloud_mode(tmp_path: Path) -> None:
     repo = _make_git_repo(tmp_path)
 
     async def dirty_runner(args: list[str], cwd: Path | None, timeout: float):
-        if args[:2] == ["git", "status"]:
+        cmd = _strip_safe_git_prefix(args, repo)
+        if cmd.startswith("git status"):
             return 0, " M src/splitflap_middleware/main.py", ""
         raise AssertionError(f"Unexpected command: {args}")
 
@@ -254,7 +263,9 @@ def test_apply_update_concurrent_lock_returns_409(tmp_path: Path) -> None:
             client.portal.call(updater._lock.release)
 
 
-def test_apply_update_success_with_and_without_pip_changes(tmp_path: Path) -> None:
+def test_apply_update_success_with_and_without_pip_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # Case 1: Only python source files changed -> pip NOT called
     repo1 = _make_git_repo(tmp_path / "r1")
     commands_1: list[list[str]] = []
@@ -264,7 +275,7 @@ def test_apply_update_success_with_and_without_pip_changes(tmp_path: Path) -> No
     async def runner_no_pip(args: list[str], cwd: Path | None, timeout: float):
         nonlocal rev_calls_1
         commands_1.append(args)
-        cmd = " ".join(args)
+        cmd = _strip_safe_git_prefix(args, repo1)
         if cmd == "git status --porcelain":
             return 0, "", ""
         if cmd == "git rev-parse HEAD":
@@ -300,27 +311,32 @@ def test_apply_update_success_with_and_without_pip_changes(tmp_path: Path) -> No
         time.sleep(0.05)
         assert restarts_1 == 1
 
-    # Case 2: requirements.txt and pyproject.toml changed -> both pip installs run
+    # Case 2: requirements.txt and pyproject.toml changed with setuptools already installed
     repo2 = _make_git_repo(tmp_path / "r2")
     commands_2: list[list[str]] = []
     restarts_2 = 0
     rev_calls_2 = 0
 
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object() if name == "setuptools" else None)
+
     async def runner_with_pip(args: list[str], cwd: Path | None, timeout: float):
         nonlocal rev_calls_2
         commands_2.append(args)
+        if args[0] == "git":
+            cmd = _strip_safe_git_prefix(args, repo2)
+            if cmd == "git status --porcelain":
+                return 0, "", ""
+            if cmd == "git rev-parse HEAD":
+                rev_calls_2 += 1
+                return 0, ("oldfull" if rev_calls_2 == 1 else "newfull"), ""
+            if cmd == "git rev-parse --short HEAD":
+                return 0, ("1111111" if rev_calls_2 <= 1 else "3333333"), ""
+            if cmd == "git pull --ff-only origin main":
+                return 0, "Updating 1111111..3333333", ""
+            if cmd == "git diff --name-only oldfull..newfull":
+                return 0, "requirements.txt\npyproject.toml\n", ""
+            raise AssertionError(f"Unexpected git command: {cmd}")
         cmd = " ".join(args)
-        if cmd == "git status --porcelain":
-            return 0, "", ""
-        if cmd == "git rev-parse HEAD":
-            rev_calls_2 += 1
-            return 0, ("oldfull" if rev_calls_2 == 1 else "newfull"), ""
-        if cmd == "git rev-parse --short HEAD":
-            return 0, ("1111111" if rev_calls_2 <= 1 else "3333333"), ""
-        if cmd == "git pull --ff-only origin main":
-            return 0, "Updating 1111111..3333333", ""
-        if cmd == "git diff --name-only oldfull..newfull":
-            return 0, "requirements.txt\npyproject.toml\n", ""
         if "-m pip install -r requirements.txt" in cmd:
             return 0, "Successfully installed", ""
         if "-m pip install --no-deps --no-build-isolation -e ." in cmd:
@@ -345,5 +361,50 @@ def test_apply_update_success_with_and_without_pip_changes(tmp_path: Path) -> No
         assert data["pip_updated"] is True
         assert any("requirements.txt" in c for c in commands_2)
         assert any("--no-build-isolation" in c for c in commands_2)
+        assert not any(c[-2:] == ["install", "setuptools"] for c in commands_2)
         time.sleep(0.05)
         assert restarts_2 == 1
+
+    # Case 3: pyproject.toml changed and setuptools is missing -> installs setuptools first
+    repo3 = _make_git_repo(tmp_path / "r3")
+    commands_3: list[list[str]] = []
+    rev_calls_3 = 0
+    monkeypatch.setattr(importlib.util, "find_spec", lambda _name: None)
+
+    async def runner_missing_setuptools(args: list[str], cwd: Path | None, timeout: float):
+        nonlocal rev_calls_3
+        commands_3.append(args)
+        if args[0] == "git":
+            cmd = _strip_safe_git_prefix(args, repo3)
+            if cmd == "git status --porcelain":
+                return 0, "", ""
+            if cmd == "git rev-parse HEAD":
+                rev_calls_3 += 1
+                return 0, ("oldfull" if rev_calls_3 == 1 else "newfull"), ""
+            if cmd == "git rev-parse --short HEAD":
+                return 0, ("1111111" if rev_calls_3 <= 1 else "4444444"), ""
+            if cmd == "git pull --ff-only origin main":
+                return 0, "Updating 1111111..4444444", ""
+            if cmd == "git diff --name-only oldfull..newfull":
+                return 0, "pyproject.toml\n", ""
+            raise AssertionError(f"Unexpected git command: {cmd}")
+        cmd = " ".join(args)
+        if cmd.endswith("-m pip install setuptools"):
+            return 0, "Installed setuptools", ""
+        if "-m pip install --no-deps --no-build-isolation -e ." in cmd:
+            return 0, "Successfully installed", ""
+        raise AssertionError(f"Unexpected command: {cmd}")
+
+    app3, _ = _make_app_with_updater(
+        tmp_path / "a3",
+        repo_dir=repo3,
+        command_runner=runner_missing_setuptools,
+    )
+    with TestClient(app3) as client:
+        res = client.post("/api/v1/system/update/apply")
+        assert res.status_code == 200
+        assert res.json()["pip_updated"] is True
+        pip_cmds = [c for c in commands_3 if "-m" in c and "pip" in c]
+        assert len(pip_cmds) == 2
+        assert pip_cmds[0][-2:] == ["install", "setuptools"]
+        assert "--no-build-isolation" in pip_cmds[1]

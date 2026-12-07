@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 
+from splitflap_middleware.config import normalize_board_host
 from splitflap_middleware.formatter import DEFAULT_CHARACTER_SET
 from splitflap_middleware.models import BoardDevice, BoardDimensions, BoardStatus, RotorInfo
 from splitflap_middleware.transport.base import BoardTransport
@@ -19,10 +20,7 @@ class HttpLanTransport(BoardTransport):
         *,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        cleaned = board_host.strip().rstrip("/")
-        if cleaned and not cleaned.lower().startswith(("http://", "https://")):
-            cleaned = f"http://{cleaned}"
-        self.board_host = cleaned
+        self.board_host = normalize_board_host(board_host)
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(
             base_url=self.board_host,

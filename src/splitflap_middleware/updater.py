@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib.metadata
+import importlib.util
 import os
 import re
 import sys
@@ -71,6 +72,10 @@ def _find_writable_git_repo(explicit_dir: Path | None = None) -> Path | None:
             if _is_writable_git_dir(candidate):
                 return candidate
     return None
+
+
+def _git_cmd(repo_path: Path, *args: str) -> list[str]:
+    return ["git", "-c", f"safe.directory={repo_path.resolve()}", *args]
 
 
 async def _default_command_runner(
@@ -201,19 +206,19 @@ class UpdateService:
 
         try:
             rc_head, out_head, _ = await self._run_cmd(
-                ["git", "rev-parse", "--short", "HEAD"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "--short", "HEAD"), repo_path, 5.0
             )
             if rc_head == 0 and out_head:
                 current_commit = out_head
 
             rc_dirty, out_dirty, _ = await self._run_cmd(
-                ["git", "status", "--porcelain"], repo_path, 5.0
+                _git_cmd(repo_path, "status", "--porcelain"), repo_path, 5.0
             )
             if rc_dirty == 0:
                 working_tree_dirty = bool(out_dirty.strip())
 
             rc_fetch, _, err_fetch = await self._run_cmd(
-                ["git", "fetch", "origin", "--tags"], repo_path, 15.0
+                _git_cmd(repo_path, "fetch", "origin", "--tags"), repo_path, 15.0
             )
             if rc_fetch != 0:
                 return UpdateStatusResponse(
@@ -228,12 +233,12 @@ class UpdateService:
                 )
 
             rc_up, out_up, _ = await self._run_cmd(
-                ["git", "rev-parse", "--short", "origin/main"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "--short", "origin/main"), repo_path, 5.0
             )
             latest_commit = out_up if rc_up == 0 and out_up else None
 
             rc_count, out_count, err_count = await self._run_cmd(
-                ["git", "rev-list", "--count", "HEAD..origin/main"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-list", "--count", "HEAD..origin/main"), repo_path, 5.0
             )
             if rc_count != 0:
                 return UpdateStatusResponse(
@@ -250,13 +255,15 @@ class UpdateService:
             commits_behind = int(out_count.strip() or "0")
 
             rc_msg, out_msg, _ = await self._run_cmd(
-                ["git", "log", "-1", "--pretty=%s", "origin/main"], repo_path, 5.0
+                _git_cmd(repo_path, "log", "-1", "--pretty=%s", "origin/main"), repo_path, 5.0
             )
             latest_summary = out_msg if rc_msg == 0 and out_msg else None
 
             latest_version = current_version
             rc_tag, out_tag, _ = await self._run_cmd(
-                ["git", "describe", "--tags", "--abbrev=0", "origin/main"], repo_path, 5.0
+                _git_cmd(repo_path, "describe", "--tags", "--abbrev=0", "origin/main"),
+                repo_path,
+                5.0,
             )
             if rc_tag == 0 and out_tag:
                 latest_version = out_tag.lstrip("vV")
@@ -353,7 +360,7 @@ class UpdateService:
                 raise UpdateNotAllowedError(detail)
 
             rc_dirty, out_dirty, err_dirty = await self._run_cmd(
-                ["git", "status", "--porcelain"], repo_path, 5.0
+                _git_cmd(repo_path, "status", "--porcelain"), repo_path, 5.0
             )
             if rc_dirty != 0:
                 raise UpdateFailedError(err_dirty or "Failed to inspect git working tree")
@@ -363,25 +370,25 @@ class UpdateService:
                 )
 
             rc_old_full, old_full, err_old = await self._run_cmd(
-                ["git", "rev-parse", "HEAD"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "HEAD"), repo_path, 5.0
             )
             rc_old_short, old_short, _ = await self._run_cmd(
-                ["git", "rev-parse", "--short", "HEAD"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "--short", "HEAD"), repo_path, 5.0
             )
             if rc_old_full != 0 or not old_full:
                 raise UpdateFailedError(err_old or "Failed to read current git HEAD")
 
             rc_pull, _, err_pull = await self._run_cmd(
-                ["git", "pull", "--ff-only", "origin", "main"], repo_path, 60.0
+                _git_cmd(repo_path, "pull", "--ff-only", "origin", "main"), repo_path, 60.0
             )
             if rc_pull != 0:
                 raise UpdateFailedError(err_pull or "git pull --ff-only origin main failed")
 
             rc_new_full, new_full, err_new = await self._run_cmd(
-                ["git", "rev-parse", "HEAD"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "HEAD"), repo_path, 5.0
             )
             rc_new_short, new_short, _ = await self._run_cmd(
-                ["git", "rev-parse", "--short", "HEAD"], repo_path, 5.0
+                _git_cmd(repo_path, "rev-parse", "--short", "HEAD"), repo_path, 5.0
             )
             if rc_new_full != 0 or not new_full:
                 raise UpdateFailedError(err_new or "Failed to read updated git HEAD")
@@ -389,7 +396,7 @@ class UpdateService:
             pip_updated = False
             if old_full != new_full:
                 rc_diff, out_diff, _ = await self._run_cmd(
-                    ["git", "diff", "--name-only", f"{old_full}..{new_full}"],
+                    _git_cmd(repo_path, "diff", "--name-only", f"{old_full}..{new_full}"),
                     repo_path,
                     5.0,
                 )
@@ -410,6 +417,16 @@ class UpdateService:
                     pip_updated = True
 
                 if "pyproject.toml" in changed_files:
+                    if importlib.util.find_spec("setuptools") is None:
+                        rc_st, _, err_st = await self._run_cmd(
+                            [sys.executable, "-m", "pip", "install", "setuptools"],
+                            repo_path,
+                            180.0,
+                        )
+                        if rc_st != 0:
+                            raise UpdateFailedError(
+                                err_st or "Failed to install setuptools"
+                            )
                     rc_pkg, _, err_pkg = await self._run_cmd(
                         [
                             sys.executable,
